@@ -572,6 +572,83 @@
     max-width:100px;
     text-align:center;
   }
+  #login-screen{
+    position:fixed;
+    inset:0;
+    z-index:1000;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:20px;
+    background: linear-gradient(160deg, #e9a6b8 0%, var(--accent) 45%, var(--accent2) 100%);
+  }
+  #login-screen.hidden{ display:none; }
+  .login-box{
+    background:var(--card);
+    border-radius:var(--radius);
+    padding:36px 32px;
+    max-width:340px;
+    width:100%;
+    box-shadow:0 12px 32px rgba(0,0,0,0.25);
+    text-align:center;
+  }
+  .login-box .login-icon{
+    font-size:1.8rem;
+    color:#fff;
+    background:var(--accent);
+    width:56px;
+    height:56px;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    margin:0 auto 14px;
+  }
+  .login-box h2{
+    margin:0 0 6px;
+    font-size:1.25rem;
+    color:var(--ink);
+  }
+  .login-box p.sub{
+    color:var(--ink-soft);
+    font-size:0.85rem;
+    margin:0 0 20px;
+  }
+  .login-box input{
+    width:100%;
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:11px 12px;
+    font-size:0.95rem;
+    font-family:inherit;
+    margin-bottom:12px;
+    background:#fff;
+    color:var(--ink);
+  }
+  .login-box button{
+    width:100%;
+    background:var(--accent);
+    color:#fff;
+    border:none;
+    padding:12px;
+    border-radius:8px;
+    font-size:0.95rem;
+    font-weight:600;
+    cursor:pointer;
+  }
+  .login-box button:hover{ opacity:0.9; }
+  #login-error{
+    color:#b23a3a;
+    font-size:0.82rem;
+    margin:10px 0 0;
+    display:none;
+  }
+  body.locked{ overflow:hidden; }
+  body.locked main, body.locked header.hero, body.locked nav, body.locked footer{
+    filter:blur(6px);
+    pointer-events:none;
+    user-select:none;
+  }
   @media print{
     nav{display:none;}
     header.hero{background:none;}
@@ -579,7 +656,20 @@
   }
 </style>
 </head>
-<body>
+<body class="locked">
+
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-icon"><i class="ti ti-lock"></i></div>
+    <h2>Acesso privado</h2>
+    <p class="sub">Entre com seu login e senha pra ver o plano.</p>
+    <input type="text" id="login-user" placeholder="Login" autocomplete="username">
+    <input type="password" id="login-pass" placeholder="Senha" autocomplete="current-password">
+    <button onclick="tryLogin()">Entrar</button>
+    <p id="login-error">Login ou senha incorretos.</p>
+  </div>
+</div>
+
 
 <header class="hero">
   <div class="hero-icon"><i class="ti ti-barbell"></i></div>
@@ -958,6 +1048,37 @@
 </footer>
 
 <script>
+  // ---------- Login ----------
+  const LOGIN_USER = 'Gcarol';
+  const LOGIN_PASS = 'GYMCAROL@2027';
+  const LOGIN_SESSION_KEY = 'treino_logado';
+
+  function tryLogin(){
+    const user = document.getElementById('login-user').value.trim();
+    const pass = document.getElementById('login-pass').value;
+    const errorEl = document.getElementById('login-error');
+    if(user === LOGIN_USER && pass === LOGIN_PASS){
+      sessionStorage.setItem(LOGIN_SESSION_KEY, '1');
+      document.getElementById('login-screen').classList.add('hidden');
+      document.body.classList.remove('locked');
+      errorEl.style.display = 'none';
+    } else {
+      errorEl.style.display = 'block';
+    }
+  }
+
+  document.getElementById('login-pass').addEventListener('keydown', (e) => {
+    if(e.key === 'Enter') tryLogin();
+  });
+  document.getElementById('login-user').addEventListener('keydown', (e) => {
+    if(e.key === 'Enter') document.getElementById('login-pass').focus();
+  });
+
+  if(sessionStorage.getItem(LOGIN_SESSION_KEY) === '1'){
+    document.getElementById('login-screen').classList.add('hidden');
+    document.body.classList.remove('locked');
+  }
+
   const INITIAL_PHOTOS_KEY = 'treino_fotos_iniciais';
   let pendingNewPhotos = {};
   let pendingNewVideo = null;
