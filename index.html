@@ -408,11 +408,12 @@
     gap:10px;
   }
   .log-entry{
+    position:relative;
     background:var(--card);
     border:1px solid var(--line);
     border-left:4px solid var(--accent);
     border-radius:8px;
-    padding:12px 16px;
+    padding:12px 46px 12px 16px;
     display:flex;
     justify-content:space-between;
     align-items:center;
@@ -422,14 +423,43 @@
   .log-entry .info{font-size:0.9rem;}
   .log-entry .info b{color:var(--accent2);}
   .log-entry .note{color:var(--ink-soft); font-size:0.85rem; display:block; margin-top:2px;}
-  .log-entry button{
-    background:none;
+  .log-delete-btn{
+    position:absolute;
+    top:10px;
+    right:10px;
+    width:32px;
+    height:32px;
+    flex-shrink:0;
+    border-radius:50%;
+    background:#fff;
     border:1px solid var(--line);
-    color:var(--ink-soft);
-    padding:6px 10px;
-    border-radius:6px;
-    font-size:0.78rem;
+    color:#b23a3a;
+    display:flex;
+    align-items:center;
+    justify-content:center;
     cursor:pointer;
+    font-size:1rem;
+    transition:background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+  .log-delete-btn:hover{
+    background:#b23a3a;
+    color:#fff;
+    border-color:#b23a3a;
+    transform:scale(1.06);
+  }
+  .log-entry .photos-videos{
+    display:flex;
+    gap:6px;
+    margin-top:6px;
+    flex-wrap:wrap;
+  }
+  .log-entry .photos-videos img,
+  .log-entry .photos-videos video{
+    width:60px;
+    height:60px;
+    object-fit:cover;
+    border-radius:6px;
+    border:1px solid var(--line);
   }
   .photo-upload-row{
     display:flex;
@@ -459,7 +489,8 @@
     font-size:0.7rem;
     color:var(--ink-soft);
   }
-  .photo-preview img{
+  .photo-preview img,
+  .photo-preview video{
     width:100%;
     height:100%;
     object-fit:cover;
@@ -481,12 +512,65 @@
     gap:6px;
     margin-top:6px;
   }
-  .log-entry .photos img{
-    width:48px;
-    height:60px;
+  .media-controls{
+    position:absolute;
+    bottom:8px;
+    right:8px;
+    display:flex;
+    gap:6px;
+    z-index:2;
+  }
+  .media-btn{
+    width:32px;
+    height:32px;
+    border-radius:50%;
+    background:rgba(61,43,38,0.55);
+    color:#fff;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    cursor:pointer;
+    border:none;
+    font-size:1rem;
+    backdrop-filter:blur(2px);
+    transition:background 0.15s ease, transform 0.15s ease;
+  }
+  .media-btn:hover{
+    background:var(--accent);
+    transform:scale(1.06);
+  }
+  .media-btn input[type="file"]{
+    display:none;
+  }
+  .media-delete-btn{
+    position:absolute;
+    top:8px;
+    right:8px;
+    width:26px;
+    height:26px;
+    border-radius:50%;
+    background:rgba(178,58,58,0.85);
+    color:#fff;
+    border:none;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    cursor:pointer;
+    font-size:0.8rem;
+    z-index:2;
+  }
+  .media-delete-btn:hover{ background:#8a2a2a; }
+  .photo-slot video{
+    width:100%;
+    height:100%;
     object-fit:cover;
-    border-radius:6px;
-    border:1px solid var(--line);
+    display:block;
+  }
+  .video-hint{
+    font-size:0.68rem;
+    color:var(--ink-soft);
+    max-width:100px;
+    text-align:center;
   }
   @media print{
     nav{display:none;}
@@ -815,6 +899,11 @@
           <input type="file" accept="image/*" id="initial-file-costas" onchange="handlePhoto(this,'initial','costas')">
           <label for="initial-file-costas">escolher foto</label>
         </div>
+        <div class="photo-upload-slot">
+          <div class="photo-preview" id="initial-preview-video"><span class="video-hint">vídeo (opcional, até 500MB)</span></div>
+          <input type="file" accept="video/*" id="initial-file-video" onchange="handleLogVideo(this,'initial')">
+          <label for="initial-file-video">escolher vídeo</label>
+        </div>
       </div>
     </div>
 
@@ -843,6 +932,11 @@
           <input type="file" accept="image/*" id="new-file-costas" onchange="handlePhoto(this,'new','costas')">
           <label for="new-file-costas">escolher foto</label>
         </div>
+        <div class="photo-upload-slot">
+          <div class="photo-preview" id="new-preview-video"><span class="video-hint">vídeo (opcional, até 500MB)</span></div>
+          <input type="file" accept="video/*" id="new-file-video" onchange="handleLogVideo(this,'new')">
+          <label for="new-file-video">escolher vídeo</label>
+        </div>
       </div>
       <button onclick="addLog()">Salvar registro</button>
       <p id="log-error" style="color:#b23a3a; font-size:0.85rem; display:none; margin:6px 0 0;"></p>
@@ -866,6 +960,57 @@
 <script>
   const INITIAL_PHOTOS_KEY = 'treino_fotos_iniciais';
   let pendingNewPhotos = {};
+  let pendingNewVideo = null;
+  const MAX_VIDEO_BYTES = 500 * 1024 * 1024; // ~500MB
+
+  // ---------- IndexedDB (guarda fotos/vídeos maiores, sem limite do localStorage) ----------
+  const DB_NAME = 'treinoMediaDB';
+  const DB_STORE = 'media';
+  let dbPromise = null;
+
+  function openMediaDB(){
+    if(dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => { req.result.createObjectStore(DB_STORE); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+  async function idbSet(key, value){
+    const db = await openMediaDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function idbGet(key){
+    const db = await openMediaDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readonly');
+      const req = tx.objectStore(DB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbDelete(key){
+    const db = await openMediaDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  function slugify(str){
+    return str.toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+      .replace(/[^a-z0-9]+/g,'-')
+      .replace(/(^-|-$)/g,'');
+  }
 
   function resizeImage(file, maxSize, callback){
     const reader = new FileReader();
@@ -920,13 +1065,150 @@
     }catch(e){ console.error('Não foi possível salvar a foto', e); }
   }
 
-  function renderInitialPhotos(){
+  async function renderInitialPhotos(){
     const photos = getInitialPhotos();
     ['frente','lado','costas'].forEach(angle => {
       if(photos[angle]){
         document.getElementById(`initial-preview-${angle}`).innerHTML = `<img src="${photos[angle]}" alt="foto ${angle}">`;
       }
     });
+    const videoBlob = await idbGet('log-video:initial');
+    if(videoBlob){
+      const url = URL.createObjectURL(videoBlob);
+      document.getElementById('initial-preview-video').innerHTML = `<video src="${url}" muted playsinline controls></video>`;
+    }
+  }
+
+  async function handleLogVideo(input, scope){
+    const file = input.files[0];
+    if(!file) return;
+    if(file.size > MAX_VIDEO_BYTES){
+      alert('Esse vídeo passa de 500MB. Escolha um vídeo um pouco menor.');
+      input.value = '';
+      return;
+    }
+    const preview = document.getElementById(`${scope}-preview-video`);
+    const url = URL.createObjectURL(file);
+    preview.innerHTML = `<video src="${url}" muted playsinline controls></video>`;
+    if(scope === 'initial'){
+      try{ await idbSet('log-video:initial', file); }
+      catch(e){ console.error('Não foi possível salvar o vídeo', e); }
+    } else {
+      pendingNewVideo = file;
+    }
+  }
+
+  // ---------- Fotos e vídeos das máquinas de cada exercício ----------
+  async function setupExerciseCards(){
+    const cards = document.querySelectorAll('.exercise-grid .card');
+    for(const card of cards){
+      const slot = card.querySelector('.photo-slot');
+      const h3 = card.querySelector('.card-body h3');
+      const daySection = card.closest('section.day');
+      if(!slot || !h3 || !daySection) continue;
+
+      const slug = slugify(daySection.id + '-' + h3.textContent);
+      card.dataset.slug = slug;
+      const originalHTML = slot.innerHTML;
+
+      const controls = document.createElement('div');
+      controls.className = 'media-controls';
+      controls.innerHTML = `
+        <label class="media-btn" title="Adicionar/trocar foto">
+          <i class="ti ti-camera"></i>
+          <input type="file" accept="image/*" data-kind="photo">
+        </label>
+        <label class="media-btn" title="Adicionar/trocar vídeo (até 500MB)">
+          <i class="ti ti-video"></i>
+          <input type="file" accept="video/*" data-kind="video">
+        </label>
+      `;
+      slot.appendChild(controls);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'media-delete-btn';
+      delBtn.innerHTML = '<i class="ti ti-x"></i>';
+      delBtn.title = 'Remover foto/vídeo';
+      slot.appendChild(delBtn);
+
+      delBtn.addEventListener('click', () => removeExerciseMedia(slug, slot, controls, delBtn, originalHTML));
+      controls.querySelectorAll('input[type="file"]').forEach(input => {
+        input.addEventListener('change', (e) => handleExerciseMedia(e, slug, slot, controls, delBtn));
+      });
+
+      await loadExerciseMedia(slug, slot, controls, delBtn);
+    }
+  }
+
+  async function loadExerciseMedia(slug, slot, controls, delBtn){
+    const videoBlob = await idbGet(`exercise-video:${slug}`);
+    if(videoBlob){ renderExerciseVideo(slot, videoBlob, controls, delBtn); return; }
+    const photoBlob = await idbGet(`exercise-photo:${slug}`);
+    if(photoBlob){ renderExercisePhoto(slot, photoBlob, controls, delBtn); }
+  }
+
+  function clearSlotMedia(slot, controls, delBtn){
+    Array.from(slot.children).forEach(child => {
+      if(child !== controls && child !== delBtn) child.remove();
+    });
+  }
+
+  function renderExercisePhoto(slot, blob, controls, delBtn){
+    clearSlotMedia(slot, controls, delBtn);
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(blob);
+    img.alt = 'foto do exercício';
+    slot.insertBefore(img, slot.firstChild);
+    slot.classList.add('has-photo');
+    delBtn.style.display = 'flex';
+  }
+
+  function renderExerciseVideo(slot, blob, controls, delBtn){
+    clearSlotMedia(slot, controls, delBtn);
+    const video = document.createElement('video');
+    video.src = URL.createObjectURL(blob);
+    video.controls = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    slot.insertBefore(video, slot.firstChild);
+    slot.classList.add('has-photo');
+    delBtn.style.display = 'flex';
+  }
+
+  async function handleExerciseMedia(e, slug, slot, controls, delBtn){
+    const input = e.target;
+    const file = input.files[0];
+    if(!file) return;
+
+    if(input.dataset.kind === 'video'){
+      if(file.size > MAX_VIDEO_BYTES){
+        alert('Esse vídeo passa de 500MB. Escolha um vídeo um pouco menor.');
+        input.value = '';
+        return;
+      }
+      await idbSet(`exercise-video:${slug}`, file);
+      await idbDelete(`exercise-photo:${slug}`);
+      renderExerciseVideo(slot, file, controls, delBtn);
+    } else {
+      resizeImage(file, 700, async (dataUrl) => {
+        const blob = await (await fetch(dataUrl)).blob();
+        await idbSet(`exercise-photo:${slug}`, blob);
+        await idbDelete(`exercise-video:${slug}`);
+        renderExercisePhoto(slot, blob, controls, delBtn);
+      });
+    }
+    input.value = '';
+  }
+
+  async function removeExerciseMedia(slug, slot, controls, delBtn, originalHTML){
+    if(!confirm('Remover a foto/vídeo deste exercício?')) return;
+    await idbDelete(`exercise-photo:${slug}`);
+    await idbDelete(`exercise-video:${slug}`);
+    clearSlotMedia(slot, controls, delBtn);
+    slot.classList.remove('has-photo');
+    slot.insertAdjacentHTML('afterbegin', originalHTML);
+    delBtn.style.display = 'none';
   }
 
   const STORAGE_KEY = 'treino_pesos_log';
@@ -959,35 +1241,44 @@
     return `${d}/${m}/${y}`;
   }
 
-  function renderLogs(){
+  async function renderLogs(){
     const logs = getLogs();
     const list = document.getElementById('log-list');
     list.innerHTML = '';
-    logs
-      .slice()
-      .sort((a,b) => new Date(b.date) - new Date(a.date))
-      .forEach((log, idx) => {
-        const realIndex = logs.indexOf(log);
-        const entry = document.createElement('div');
-        entry.className = 'log-entry';
-        const photosHtml = log.photos && (log.photos.frente || log.photos.lado || log.photos.costas)
-          ? `<div class="photos">
-              ${log.photos.frente ? `<img src="${log.photos.frente}" alt="frente">` : ''}
-              ${log.photos.lado ? `<img src="${log.photos.lado}" alt="lado">` : ''}
-              ${log.photos.costas ? `<img src="${log.photos.costas}" alt="costas">` : ''}
-            </div>`
-          : '';
-        entry.innerHTML = `
-          <div class="info">
-            <b>${formatDate(log.date)}</b> — ${log.weight} kg · IMC ${calcBMI(log.weight)}
-            ${log.note ? `<span class="note">${log.note.replace(/</g,'&lt;')}</span>` : ''}
-            ${photosHtml}
-          </div>
-          <button data-idx="${realIndex}">remover</button>
-        `;
-        entry.querySelector('button').addEventListener('click', () => removeLog(realIndex));
-        list.appendChild(entry);
-      });
+    const sorted = logs.slice().sort((a,b) => new Date(b.date) - new Date(a.date));
+
+    for(const log of sorted){
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      const photosHtml = log.photos && (log.photos.frente || log.photos.lado || log.photos.costas)
+        ? `${log.photos.frente ? `<img src="${log.photos.frente}" alt="frente">` : ''}
+           ${log.photos.lado ? `<img src="${log.photos.lado}" alt="lado">` : ''}
+           ${log.photos.costas ? `<img src="${log.photos.costas}" alt="costas">` : ''}`
+        : '';
+
+      let videoHtml = '';
+      if(log.id){
+        const videoBlob = await idbGet(`log-video:${log.id}`);
+        if(videoBlob){
+          videoHtml = `<video src="${URL.createObjectURL(videoBlob)}" muted playsinline controls></video>`;
+        }
+      }
+
+      const mediaHtml = (photosHtml || videoHtml)
+        ? `<div class="photos-videos">${photosHtml}${videoHtml}</div>`
+        : '';
+
+      entry.innerHTML = `
+        <div class="info">
+          <b>${formatDate(log.date)}</b> — ${log.weight} kg · IMC ${calcBMI(log.weight)}
+          ${log.note ? `<span class="note">${log.note.replace(/</g,'&lt;')}</span>` : ''}
+          ${mediaHtml}
+        </div>
+        <button class="log-delete-btn" title="Excluir este registro"><i class="ti ti-trash"></i></button>
+      `;
+      entry.querySelector('.log-delete-btn').addEventListener('click', () => removeLog(log.id));
+      list.appendChild(entry);
+    }
   }
 
   function addLog(){
@@ -1006,32 +1297,43 @@
     }
     errorEl.style.display = 'none';
 
+    const id = Date.now() + '-' + Math.random().toString(36).slice(2,8);
     const logs = getLogs();
-    logs.push({ date, weight, note: noteEl.value.trim(), photos: pendingNewPhotos });
+    logs.push({ id, date, weight, note: noteEl.value.trim(), photos: pendingNewPhotos });
     saveLogs(logs);
+
+    if(pendingNewVideo){
+      idbSet(`log-video:${id}`, pendingNewVideo).catch(e => console.error('Não foi possível salvar o vídeo', e));
+    }
 
     dateEl.value = '';
     weightEl.value = '';
     noteEl.value = '';
     pendingNewPhotos = {};
+    pendingNewVideo = null;
     ['frente','lado','costas'].forEach(angle => {
       const preview = document.getElementById(`new-preview-${angle}`);
       preview.innerHTML = `<span>de ${angle}</span>`;
       document.getElementById(`new-file-${angle}`).value = '';
     });
+    document.getElementById('new-preview-video').innerHTML = '<span class="video-hint">vídeo (opcional, até 500MB)</span>';
+    document.getElementById('new-file-video').value = '';
 
     renderLogs();
   }
 
-  function removeLog(idx){
-    const logs = getLogs();
-    logs.splice(idx, 1);
+  function removeLog(id){
+    if(!confirm('Excluir este registro?')) return;
+    const logs = getLogs().filter(log => log.id !== id);
     saveLogs(logs);
+    idbDelete(`log-video:${id}`).catch(() => {});
     renderLogs();
   }
 
   function clearLogs(){
     if(confirm('Remover todos os registros salvos neste navegador?')){
+      const logs = getLogs();
+      logs.forEach(log => { if(log.id) idbDelete(`log-video:${log.id}`).catch(() => {}); });
       saveLogs([]);
       renderLogs();
     }
@@ -1039,6 +1341,7 @@
 
   renderInitialPhotos();
   renderLogs();
+  setupExerciseCards();
 </script>
 </body>
 </html>
